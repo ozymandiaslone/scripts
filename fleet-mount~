@@ -1,0 +1,46 @@
+#!/bin/bash
+
+# --- CONFIG ---
+EDDARD_REMOTE="$HOME/eddard-remote"
+PIXEL_REMOTE="$HOME/pixel-remote"
+
+mount_node() {
+    local host=$1
+    local remote_path=$2
+    local local_path=$3
+
+    # 1. Create dir if it doesn't exist
+    mkdir -p "$local_path"
+
+    # 2. Check if already mounted
+    if mountpoint -q "$local_path"; then
+        echo "[-] $host is already mounted. Checking if stale..."
+        # If the directory is unresponsive, 'ls' will hang/fail
+        if ! timeout 2 ls "$local_path" > /dev/null 2>&1; then
+            echo "[!] $host mount is STALE. Force unmounting..."
+            fusermount -uz "$local_path"
+        else
+            echo "[+] $host is healthy."
+            return
+        fi
+    fi
+
+    # 3. Perform the mount
+    echo "[>] Attempting to mount $host..."
+    sshfs "$host:$remote_path" "$local_path" \
+        -o reconnect \
+        -o ConnectTimeout=5 \
+        -o ServerAliveInterval=15 \
+        -o ServerAliveCountMax=3
+
+    if [ $? -eq 0 ]; then
+        echo "[+] $host mounted successfully."
+    else
+        echo "[!] Failed to mount $host. Is Tailscale up?"
+    fi
+}
+
+echo "--- Fleet Mount Sequence ---"
+mount_node "eddard" "/home/stark" "$EDDARD_REMOTE"
+echo ""
+mount_node "pixel" "~/" "$PIXEL_REMOTE"
